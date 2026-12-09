@@ -13,7 +13,7 @@ cd backend
 ADDR=127.0.0.1:8080 go run .
 ```
 
-打开 [本地登录页面](http://localhost:8080)。选择「注册账户」，输入邮箱和 8 至 128 个字符的密码，成功后即进入登录状态。执行 `go test ./...` 可运行后端测试。
+打开 [本地登录页面](http://localhost:8080)。选择「注册账户」，输入邮箱和 8 至 128 个字符的密码，成功后即进入登录状态。注册时可选填昵称，最多 32 个字符；留空默认使用邮箱 @ 前的部分。执行 `go test ./...` 可运行后端测试。
 
 ## 配置
 
@@ -37,4 +37,4 @@ ADDR=127.0.0.1:8080 go run .
 | GET | `/api/me` | 返回当前账户，未登录或会话过期时返回 401 |
 | POST | `/api/logout` | 注销当前会话，返回 204 |
 
-注册和登录接收 `application/json` 格式的 `email` 和 `password` 字段。注册、登录和查询当前账户成功时均返回 `{"user":{"email":"user@example.com"}}`。
+注册和登录接收 `application/json` 格式的 `email` 和 `password` 字段，注册时还可选填 `nickname`（最多 32 个字符，留空默认使用邮箱 @ 前的部分；登录会忽略该字段）。注册、登录和查询当前账户成功时均返回 `{"user":{"email":"user@example.com","nickname":"user"}}`。
