@@ -37,4 +37,6 @@ ADDR=127.0.0.1:8080 go run .
 | GET | `/api/me` | 返回当前账户，未登录或会话过期时返回 401 |
 | POST | `/api/logout` | 注销当前会话，返回 204 |
 
-注册和登录接收 `application/json` 格式的 `email` 和 `password` 字段。注册、登录和查询当前账户成功时均返回 `{"user":{"email":"user@example.com"}}`。
+注册接收 `application/json` 格式的 `email`、`password` 与可选 `nickname`（昵称最多 32 个字符，留空时取邮箱 `@` 前缀，且不能包含换行或控制字符）。登录接收 `email` 和 `password`（若携带 `nickname` 会被忽略）。注册、登录和查询当前账户成功时均返回 `{"user":{"email":"user@example.com","nickname":"小林"}}`。
+
+昵称不唯一，仅用于展示；旧账户无需迁移，昵称会按需从邮箱前缀派生。
