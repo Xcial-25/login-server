@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const passwordIterations = 600_000
@@ -19,6 +20,7 @@ type passwordRecord struct {
 	Salt       []byte `json:"salt"`
 	Hash       []byte `json:"pbkdf2_sha256"`
 	Iterations int    `json:"iterations"`
+	Nickname   string `json:"nickname,omitempty"`
 }
 
 type accountStore struct{ dir string }
@@ -34,6 +36,10 @@ func (s accountStore) path(email string) string {
 }
 
 func (s accountStore) register(email, password string) error {
+	return s.registerWithNickname(email, password, "")
+}
+
+func (s accountStore) registerWithNickname(email, password, nickname string) error {
 	salt := make([]byte, 16)
 	rand.Read(salt)
 	hash, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, 32)
@@ -45,7 +51,7 @@ func (s accountStore) register(email, password string) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	err = json.NewEncoder(file).Encode(passwordRecord{Salt: salt, Hash: hash, Iterations: passwordIterations})
+	err = json.NewEncoder(file).Encode(passwordRecord{Salt: salt, Hash: hash, Iterations: passwordIterations, Nickname: nickname})
 	if err == nil {
 		err = file.Sync()
 	}
@@ -59,6 +65,22 @@ func (s accountStore) register(email, password string) error {
 	// A fully written record becomes visible atomically, and concurrent
 	// registrations of the same address cannot overwrite it.
 	return os.Link(file.Name(), s.path(email))
+}
+
+// lookupNickname 只读回读昵称；文件不存在或损坏时返回空串，由调用方派生默认值。
+func (s accountStore) lookupNickname(email string) (string, error) {
+	payload, err := os.ReadFile(s.path(email))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var record passwordRecord
+	if err := json.Unmarshal(payload, &record); err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(record.Nickname), nil
 }
 
 func (s accountStore) authenticate(email, password string) (bool, error) {

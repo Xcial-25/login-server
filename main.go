@@ -76,6 +76,35 @@ func newHandler(store accountStore, frontendDir string, secure bool) http.Handle
 type credentials struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Nickname string `json:"nickname"` // 选填；login 忽略
+}
+
+// defaultNickname 返回邮箱 @ 前的本地部分，按码点截断至 32；保证非空。
+func defaultNickname(email string) string {
+	local, _, _ := strings.Cut(email, "@")
+	if local == "" {
+		local = email
+	}
+	if utf8.RuneCountInString(local) > 32 {
+		local = string([]rune(local)[:32])
+	}
+	return local
+}
+
+func normalizeNickname(email, raw string) (string, error) {
+	n := strings.TrimSpace(raw)
+	if n == "" {
+		return defaultNickname(email), nil
+	}
+	if utf8.RuneCountInString(n) > 32 {
+		return "", errors.New("昵称长度不能超过 32 个字符。")
+	}
+	for _, r := range n {
+		if r <= 0x1F || r == 0x7F {
+			return "", errors.New("昵称不能包含换行或控制字符。")
+		}
+	}
+	return n, nil
 }
 
 func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
@@ -110,7 +139,12 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := a.accounts.register(input.Email, input.Password)
+	nickname, err := normalizeNickname(input.Email, input.Nickname)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	err = a.accounts.registerWithNickname(input.Email, input.Password, nickname)
 	if errors.Is(err, fs.ErrExist) {
 		writeError(w, http.StatusConflict, "该邮箱已注册，请直接登录。")
 		return
@@ -120,7 +154,7 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.sessions.start(w, r, input.Email)
-	writeUser(w, http.StatusCreated, input.Email)
+	writeUser(w, http.StatusCreated, input.Email, nickname)
 }
 
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +172,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.sessions.start(w, r, input.Email)
-	writeUser(w, http.StatusOK, input.Email)
+	writeUser(w, http.StatusOK, input.Email, a.nicknameFor(input.Email))
 }
 
 func (a *app) me(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +181,16 @@ func (a *app) me(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "请先登录。")
 		return
 	}
-	writeUser(w, http.StatusOK, email)
+	writeUser(w, http.StatusOK, email, a.nicknameFor(email))
+}
+
+// nicknameFor 回读账户昵称；任何缺失或读取异常都派生默认值，保证永不 500、永不为空。
+func (a *app) nicknameFor(email string) string {
+	name, err := a.accounts.lookupNickname(email)
+	if err != nil || name == "" {
+		return defaultNickname(email)
+	}
+	return name
 }
 
 func internalError(w http.ResponseWriter, err error) {
@@ -155,8 +198,8 @@ func internalError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusInternalServerError, "暂时无法处理请求，请稍后重试。")
 }
 
-func writeUser(w http.ResponseWriter, status int, email string) {
-	writeJSON(w, status, map[string]any{"user": map[string]string{"email": email}})
+func writeUser(w http.ResponseWriter, status int, email, nickname string) {
+	writeJSON(w, status, map[string]any{"user": map[string]string{"email": email, "nickname": nickname}})
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
